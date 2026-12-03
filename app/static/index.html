@@ -78,13 +78,14 @@
   /* Off-screen cards skip layout and paint: keeps "All videos" fast with thousands of entries.
      That also clips anything drawn outside the card, so the padding (cancelled by the margin)
      leaves room for the avatar ring and the focus outline. */
-  .video { padding: 6px; margin: -6px; border-radius: 16px; outline-offset: -2px; content-visibility: auto; contain-intrinsic-size: auto 300px; }
+  .video { position: relative; padding: 6px; margin: -6px; border-radius: 16px; outline-offset: -2px; content-visibility: auto; contain-intrinsic-size: auto 300px; }
   .video:focus-visible { outline: 2px solid var(--accent); }
   .thumb { position: relative; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; background: var(--surface); }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .dur, .tag { position: absolute; bottom: 6px; right: 6px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; background: #000c; padding: 1px 6px; border-radius: 5px; }
   .tag { right: auto; left: 6px; background: var(--done); }
-  .check { position: absolute; top: 8px; right: 8px; width: 38px; height: 38px; padding: 0; display: grid; place-items: center;
+  /* Outside .thumb so phones can move it to the end of the row: 14px is the card padding plus 8px. */
+  .check { position: absolute; top: 14px; right: 14px; width: 38px; height: 38px; padding: 0; display: grid; place-items: center;
     background: #000a; color: #fff; border: 0; backdrop-filter: blur(4px); transition: background .12s, color .12s; }
   .check:hover, .check:focus-visible, .video:focus-visible .check { background: var(--accent); color: var(--on-accent); }
   .watched .thumb img { opacity: .45; }
@@ -112,6 +113,15 @@
     .seg { flex: 1; }
     .seg button { flex: 1; padding: .35em 0; }
     .dir { width: 40px; height: 40px; padding: 0; flex: none; justify-content: center; }
+    /* Videos as a compact list: small thumbnail, then title and channel, then the watched button. */
+    .grid { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+    .video { display: grid; grid-template-columns: minmax(120px, 38%) minmax(0, 1fr) auto; align-items: center; column-gap: .75rem; contain-intrinsic-size: auto 92px; }
+    .meta { grid-column: 2; grid-row: 1; margin: 0; font-size: 14px; }
+    .meta > a:first-child { display: none; }
+    .meta small { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .check { grid-column: 3; grid-row: 1; position: static; background: var(--surface); color: var(--fg); backdrop-filter: none; }
+    .dur, .tag { bottom: 4px; right: 4px; font-size: 11px; }
+    .tag { left: 4px; right: auto; }
   }
   @media (pointer: coarse) {
     .check { width: 44px; height: 44px; }
@@ -272,10 +282,10 @@ function videoCard(v) {
       <a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener" data-open="${id}" tabindex="-1"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy"></a>
       <span class="dur">${v.upcoming ? 'Upcoming' : dur(v.duration)}</span>
       ${v.viewed ? '<span class="tag">Watched</span>' : ''}
-      ${v.viewed
-        ? `<button class="check" data-tbwatch="${id}" aria-label="Move back to watch" title="Move back to watch">${UNDO}</button>`
-        : `<button class="check" data-watch="${id}" aria-label="Mark as watched" title="Mark as watched">${CHECK}</button>`}
     </div>
+    ${v.viewed
+      ? `<button class="check" data-tbwatch="${id}" aria-label="Move back to watch" title="Move back to watch">${UNDO}</button>`
+      : `<button class="check" data-watch="${id}" aria-label="Mark as watched" title="Mark as watched">${CHECK}</button>`}
     <div class="meta">
       <a${f} tabindex="-1">${avatar(c)}</a>
       <div>
