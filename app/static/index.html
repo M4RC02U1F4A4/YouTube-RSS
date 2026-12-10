@@ -406,24 +406,46 @@ function fitChips() {
 function render() {
   const page = location.hash.slice(1) || 'queue';
   document.querySelectorAll('body > header nav a').forEach(a => a.classList.toggle('active', a.hash === '#' + page));
-  // Fresh cards off screen only have an estimated height, so swapping them all would make the page
-  // jump: put back the old element of every card that did not change, with its measured size.
+  // Fresh cards only have an estimated height until they are first painted, even on screen, so
+  // swapping them all would make the page jump: put back the old element of every card, which
+  // keeps its measured size, with the new content when it changed (the age ticks every minute).
   const old = new Map(cards().map(c => [c.id, c]));
   $('#app').innerHTML = page === 'channels'
     ? `<div class="channels">${Object.values(channels).sort((a, b) => b.subscriberCount - a.subscriberCount).map(c => channelCard(c)).join('')}</div>`
     : videosPage(page);
-  for (const c of cards()) { const o = old.get(c.id); if (o?.outerHTML === c.outerHTML) c.replaceWith(o); }
+  for (const c of cards()) {
+    const o = old.get(c.id);
+    if (!o) continue;
+    if (o.outerHTML !== c.outerHTML) { o.className = c.className; o.replaceChildren(...c.childNodes); }
+    c.replaceWith(o);
+  }
   fitChips();
 }
 
-async function load() {
+// changed: the video just marked as watched or brought back, if any.
+async function load(changed) {
   [videos, channels, stats] = await Promise.all([api('/get/videos'), api('/get/channels'), api('/stats')]);
-  // Cards that did change above the screen still get an estimated height: hold the first
-  // unchanged card on screen in place.
-  const onScreen = cards().map(c => [c, c.getBoundingClientRect()]).filter(([, r]) => r.bottom > 0 && r.top < innerHeight);
+  const before = new Map(cards().map(c => [c.id, c.getBoundingClientRect()]));
   render();
-  const [ref, r] = onScreen.find(([c]) => c.isConnected) || [];
-  if (ref) scrollBy(0, ref.getBoundingClientRect().top - r.top);
+  const ref = anchor(before, changed && 'v-' + changed);
+  if (ref) scrollBy(0, document.getElementById(ref).getBoundingClientRect().top - before.get(ref).top);
+}
+
+// The card to hold in place across a re-render, given where the cards were before it.
+// New cards above the screen (videos that just came in) only get an estimated height, so by
+// default it is the first card on screen that is still there. When the changed card is on
+// screen, it is the card before it instead, so the list closes up (or opens up) below it,
+// as lists do; null keeps the scroll as it is.
+function anchor(before, id) {
+  const kept = x => before.has(x) && document.getElementById(x);
+  // A card marked as watched is only in the old list, one brought back only in the new one.
+  const list = !id ? [] : before.has(id) ? [...before.keys()] : cards().map(c => c.id), i = list.indexOf(id);
+  if (i >= 0) {
+    // Where the card was, or for one brought back, the card that took its place.
+    const slot = before.get(id) ?? before.get(list.slice(i + 1).find(kept));
+    if (!slot || slot.bottom > 0 && slot.top < innerHeight) return list.slice(0, i).findLast(kept) ?? null;
+  }
+  return [...before].find(([x, r]) => r.bottom > 0 && r.top < innerHeight && kept(x))?.[0];
 }
 
 const cards = () => [...document.querySelectorAll('.video')];
@@ -434,7 +456,7 @@ async function setViewed(id, viewed, keyboard = true) {
   const hadFocus = keyboard && el?.contains(document.activeElement);
   if (viewed && el && !REDUCED) { el.classList.add('leaving'); await sleep(220); }
   await api(`/${viewed ? 'watch' : 'tbwatch'}/video/${id}`);
-  await load();
+  await load(id);
   if (viewed) toast('Marked as watched', id); else $('#toast').hidden = true;
   if (hadFocus) { const c = cards(); c[Math.min(i, c.length - 1)]?.focus(); }
 }
