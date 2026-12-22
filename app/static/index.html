@@ -230,7 +230,8 @@ function setSort(s) {
 }
 
 async function api(path, opts) {
-  const r = await fetch(path, opts), body = await r.json().catch(() => ({}));
+  const r = await fetch(path, opts).catch(e => { toast('The server is not reachable.'); throw e; });
+  const body = await r.json().catch(() => ({}));
   if (!r.ok) { toast(body.message || `Request failed (${r.status}).`); throw new Error(body.message); }
   return body.data;
 }
@@ -424,7 +425,16 @@ function render() {
 
 // changed: the video just marked as watched or brought back, if any.
 async function load(changed) {
-  [videos, channels, stats] = await Promise.all([api('/get/videos'), api('/get/channels'), api('/stats')]);
+  try {
+    [videos, channels, stats] = await Promise.all([api('/get/videos'), api('/get/channels'), api('/stats')]);
+  } catch (e) {
+    // Nothing on the page yet: the toast alone would leave it blank.
+    if (!$('#app').children.length) $('#app').innerHTML = `<div class="empty">
+      <h1>Can't load the videos</h1>
+      <p>The server is not reachable or returned an error.</p>
+      <button class="primary" data-reload>Try again</button></div>`;
+    throw e;
+  }
   const before = new Map(cards().map(c => [c.id, c.getBoundingClientRect()]));
   render();
   const ref = anchor(before, changed && 'v-' + changed);
@@ -455,8 +465,10 @@ async function setViewed(id, viewed, keyboard = true) {
   const el = document.getElementById('v-' + id), i = cards().indexOf(el);
   const hadFocus = keyboard && el?.contains(document.activeElement);
   if (viewed && el && !REDUCED) { el.classList.add('leaving'); await sleep(220); }
-  await api(`/${viewed ? 'watch' : 'tbwatch'}/video/${id}`);
-  await load(id);
+  try {
+    await api(`/${viewed ? 'watch' : 'tbwatch'}/video/${id}`);
+    await load(id);
+  } catch (e) { el?.classList.remove('leaving'); throw e; }
   if (viewed) toast('Marked as watched', id); else $('#toast').hidden = true;
   if (hadFocus) { const c = cards(); c[Math.min(i, c.length - 1)]?.focus(); }
 }
@@ -465,6 +477,8 @@ let toastTimer;
 function toast(msg, undoId) {
   const t = $('#toast');
   t.innerHTML = `${msg}${undoId ? ` <button data-tbwatch="${esc(undoId)}">Undo</button>` : ''}`;
+  // An open dialog covers the rest of the page, so the toast has to be inside it.
+  (document.querySelector('dialog[open]') || document.body).append(t);
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.hidden = true, 5000);
@@ -483,7 +497,7 @@ async function loadStats() {
 
 // One click handler for the whole page, driven by data-* attributes.
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-open],[data-watch],[data-tbwatch],[data-filter],[data-jump],[data-chips],[data-sort],[data-sort-dir],[data-add],[data-remove],[data-update],[data-dialog]');
+  const t = e.target.closest('[data-open],[data-watch],[data-tbwatch],[data-filter],[data-jump],[data-chips],[data-sort],[data-sort-dir],[data-add],[data-remove],[data-update],[data-dialog],[data-reload]');
   if (!t) return;
   // Mouse clicks have detail >= 1; Enter on a card or a focused button gives 0.
   const d = t.dataset, keyboard = e.detail === 0;
@@ -504,10 +518,11 @@ document.addEventListener('click', async e => {
   } else if (d.update) {
     const label = t.textContent;
     t.disabled = true; t.textContent = 'Checking…';
-    await api(`/update/${d.update}`);
-    t.disabled = false; t.textContent = label;
+    try { await api(`/update/${d.update}`); }
+    finally { t.disabled = false; t.textContent = label; }
     await load(); loadStats();
-  } else if (d.dialog) {
+  } else if ('reload' in d) load();
+  else if (d.dialog) {
     if (d.dialog === 'settings-dlg') loadStats();
     document.getElementById(d.dialog).showModal();
   }
