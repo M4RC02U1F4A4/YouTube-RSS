@@ -57,7 +57,8 @@ def now():
 
 
 def youtube(endpoint, **params):
-    r = requests.get(f"{YT_API}/{endpoint}", params={**params, 'key': G_API_KEY}, timeout=10)
+    # The key goes in a header: errors log the URL, and it must not be readable there.
+    r = requests.get(f"{YT_API}/{endpoint}", params=params, headers={'X-Goog-Api-Key': G_API_KEY}, timeout=10)
     r.raise_for_status()
     return r.json().get('items', [])
 

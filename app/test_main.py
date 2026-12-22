@@ -3,6 +3,8 @@
     docker run -d --rm -p 27017:27017 --name ytrss-test mongo
     MONGODB_HOST=localhost MONGODB_PORT=27017 python test_main.py
 """
+import io
+import logging
 import os
 os.environ['MONGODB_DB'] = 'youtube_test'
 
@@ -53,6 +55,27 @@ class FakeResponse:
     content = FEED.encode()
     def raise_for_status(self): pass
 
+
+# A refused request logs its whole URL: the API key must not be in it
+sent = {}
+
+
+def refused(url, params=None, headers=None, **kw):
+    sent.update(headers or {})
+    r = main.requests.Response()
+    r.status_code, r._content = 403, b'quota'
+    r.url = main.requests.Request('GET', url, params=params).prepare().url
+    return r
+
+
+log = logging.StreamHandler(io.StringIO())
+logging.getLogger().addHandler(log)
+main.G_API_KEY = 'secret-key'
+main.requests.get = refused
+assert c.get('/search?q=x').status_code == 502
+assert 'googleapis.com' in log.stream.getvalue() and 'secret-key' not in log.stream.getvalue(), 'API key in the logs'
+assert 'secret-key' in sent.values(), sent
+logging.getLogger().removeHandler(log)
 
 main.youtube = fake_youtube
 main.requests.get = lambda url, **kw: FakeResponse()
