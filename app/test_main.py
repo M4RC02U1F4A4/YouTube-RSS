@@ -97,9 +97,16 @@ assert (videos['long']['hidden'], videos['tiny']['hidden'], videos['short']['hid
 calls.clear()
 c.get('/update/videos')
 assert [x for x in calls if x[0] == 'videos'] == [('videos', 'upcoming')], calls
+# A live stream on air has a zero duration: not a short, skipped as well until it ends
+DURATIONS['upcoming'] = 'P0D'
+c.get('/update/videos')
+assert not main.videosDB.find_one({'_id': 'upcoming'}), 'on air, must not be stored'
+# One hidden as a short by an earlier version comes back
+main.videosDB.insert_one({'_id': 'upcoming', 'viewed': 0, 'hidden': 1, 'duration': 0.0, 'published': iso(0)})
 DURATIONS['upcoming'] = 'PT1H'
 c.get('/update/videos')
-assert main.videosDB.find_one({'_id': 'upcoming'})['hidden'] == 0
+v = main.videosDB.find_one({'_id': 'upcoming'})
+assert (v['hidden'], v['duration']) == (0, 3600), v
 main.videosDB.delete_one({'_id': 'upcoming'})
 DURATIONS['upcoming'] = None
 assert [v['_id'] for v in c.get('/get/videos').json['data']] == ['long']
